@@ -85,10 +85,10 @@ PYTHONPATH=src python3 src/run_pipeline.py --skip-improved-model
 
 ## Notebooks
 
-- [01_end_to_end_workflow.ipynb](/Users/trevorislam/Documents/EPLModel/notebooks/01_end_to_end_workflow.ipynb): pipeline walkthrough
-- [02_model_explainer.ipynb](/Users/trevorislam/Documents/EPLModel/notebooks/02_model_explainer.ipynb): background on the baseline model and metrics
-- [03_model_analysis.ipynb](/Users/trevorislam/Documents/EPLModel/notebooks/03_model_analysis.ipynb): baseline diagnostics against the market
-- [04_improved_model_results.ipynb](/Users/trevorislam/Documents/EPLModel/notebooks/04_improved_model_results.ipynb): time-decayed model results
+- [01_end_to_end_workflow.ipynb](notebooks/01_end_to_end_workflow.ipynb): pipeline walkthrough
+- [02_model_explainer.ipynb](notebooks/02_model_explainer.ipynb): background on the baseline model and metrics
+- [03_model_analysis.ipynb](notebooks/03_model_analysis.ipynb): baseline diagnostics against the market
+- [04_improved_model_results.ipynb](notebooks/04_improved_model_results.ipynb): time-decayed model results
 
 ## Core outputs
 
