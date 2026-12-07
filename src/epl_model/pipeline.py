@@ -8,7 +8,7 @@ import pandas as pd
 from .backtest import run_value_backtest, threshold_backtest_grid
 from .data import DEFAULT_SEASONS, download_football_data_csvs, load_match_data
 from .evaluation import add_market_probabilities, add_match_results, calibration_table, evaluate_predictions
-from .improved_model import fit_time_weighted_poisson_model, select_time_decay_half_life
+from .improved_model import date_boundary_split_index, fit_time_weighted_poisson_model, select_time_decay_half_life
 from .model import fit_poisson_model, predict_matches
 from .plotting import (
     save_calibration_plot,
@@ -27,8 +27,7 @@ def chronological_train_test_split(matches: pd.DataFrame, test_fraction: float =
     if len(matches) < 2:
         raise ValueError("Need at least two matches to create a chronological split.")
 
-    split_idx = int(len(matches) * (1 - test_fraction))
-    split_idx = min(max(split_idx, 1), len(matches) - 1)
+    split_idx = date_boundary_split_index(matches, 1 - test_fraction)
     return matches.iloc[:split_idx].copy(), matches.iloc[split_idx:].copy()
 
 

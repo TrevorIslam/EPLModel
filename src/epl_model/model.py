@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
 
 import numpy as np
@@ -49,7 +50,16 @@ class PoissonMatchModel:
 def fit_weighted_poisson_model(
     matches: pd.DataFrame,
     weights: np.ndarray | pd.Series | None = None,
+    team_l2: float = 1.0,
 ) -> PoissonMatchModel:
+    """Weighted Poisson MLE for attack/defense/home advantage.
+
+    ``team_l2`` adds a Gaussian prior (ridge penalty 0.5 * team_l2 * theta^2)
+    on every team's attack and defense parameter. It is weak (sd = 1 on the
+    log-rate scale) and barely moves teams with a season of data, but it stops
+    a team seen in only one or two matches from getting a divergent estimate
+    (e.g. a clean sheet in a single match sending its defense to -infinity).
+    """
     teams = sorted(set(matches["home_team"]).union(matches["away_team"]))
     team_to_idx = {team: idx for idx, team in enumerate(teams)}
     n_teams = len(teams)
@@ -71,27 +81,55 @@ def fit_weighted_poisson_model(
         defense = np.append(defense_free, -defense_free.sum())
         return attack, defense, home_advantage
 
-    def neg_log_likelihood(params: np.ndarray) -> float:
+    log_factorials = gammaln(home_goals + 1) + gammaln(away_goals + 1)
+
+    def neg_log_likelihood_and_grad(params: np.ndarray) -> tuple[float, np.ndarray]:
         attack, defense, home_advantage = unpack_params(params)
 
-        home_lambda = np.exp(home_advantage + attack[home_idx] + defense[away_idx])
-        away_lambda = np.exp(attack[away_idx] + defense[home_idx])
+        home_eta = home_advantage + attack[home_idx] + defense[away_idx]
+        away_eta = attack[away_idx] + defense[home_idx]
+        home_lambda = np.exp(home_eta)
+        away_lambda = np.exp(away_eta)
 
-        home_ll = home_goals * np.log(home_lambda) - home_lambda - gammaln(home_goals + 1)
-        away_ll = away_goals * np.log(away_lambda) - away_lambda - gammaln(away_goals + 1)
-        return float(-(weights_array * (home_ll + away_ll)).sum())
+        ll = home_goals * home_eta - home_lambda + away_goals * away_eta - away_lambda - log_factorials
+        nll = float(-(weights_array * ll).sum()) + 0.5 * team_l2 * float(attack @ attack + defense @ defense)
+
+        # d(-ll)/d(eta) for each side, weighted.
+        home_resid = -weights_array * (home_goals - home_lambda)
+        away_resid = -weights_array * (away_goals - away_lambda)
+
+        grad_attack = np.bincount(home_idx, home_resid, n_teams) + np.bincount(away_idx, away_resid, n_teams)
+        grad_defense = np.bincount(away_idx, home_resid, n_teams) + np.bincount(home_idx, away_resid, n_teams)
+        grad_attack += team_l2 * attack
+        grad_defense += team_l2 * defense
+
+        # Chain rule through the sum-to-zero constraint: the last team's
+        # parameter is minus the sum of the free ones.
+        grad = np.empty_like(params)
+        grad[: n_teams - 1] = grad_attack[:-1] - grad_attack[-1]
+        grad[n_teams - 1 : (2 * n_teams) - 2] = grad_defense[:-1] - grad_defense[-1]
+        grad[-1] = home_resid.sum()
+        return nll, grad
 
     init = np.zeros((2 * n_teams) - 1)
     init[-1] = np.log((home_goals.mean() + 1e-8) / (away_goals.mean() + 1e-8))
 
     result = minimize(
-        neg_log_likelihood,
+        neg_log_likelihood_and_grad,
         init,
+        jac=True,
         method="L-BFGS-B",
-        options={"maxiter": 2000, "maxfun": 20000},
+        options={"maxiter": 10000, "maxfun": 50000},
     )
     if not result.success:
-        raise RuntimeError(f"Poisson fit failed: {result.message}")
+        if not np.all(np.isfinite(result.x)):
+            raise RuntimeError(f"Poisson fit failed: {result.message}")
+        warnings.warn(
+            f"Poisson fit did not report convergence ({result.message}); "
+            f"using the last iterate (gradient norm {np.linalg.norm(result.jac):.2e}).",
+            RuntimeWarning,
+            stacklevel=2,
+        )
 
     attack, defense, home_advantage = unpack_params(result.x)
     return PoissonMatchModel(
@@ -102,8 +140,8 @@ def fit_weighted_poisson_model(
     )
 
 
-def fit_poisson_model(matches: pd.DataFrame) -> PoissonMatchModel:
-    return fit_weighted_poisson_model(matches)
+def fit_poisson_model(matches: pd.DataFrame, team_l2: float = 1.0) -> PoissonMatchModel:
+    return fit_weighted_poisson_model(matches, team_l2=team_l2)
 
 
 def predict_matches(
