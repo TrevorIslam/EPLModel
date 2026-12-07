@@ -1,5 +1,7 @@
 # EPL Market Pricing Model
 
+> Revision note (December 2026). The numbers below come from a re-run after four fixes: an analytic gradient for the Poisson fit (the time-decay stage crashed on scipy 1.15), a weak prior on team parameters, train/test and validation splits cut on date boundaries, and a half-life grid extended to 3650 days plus no decay. The test set is now 837 matches instead of 836. The selected half-life changed from 1095 to 540 days, and the improved model's test log loss changed from 1.0124 to 0.9969. The earlier figures are in this file's git history.
+
 ## Overview
 
 This project studies pre-match English Premier League 1X2 pricing as a probabilistic forecasting problem. The task is to estimate fair home, draw, and away probabilities from historical match results, compare those probabilities with bookmaker closing odds after removing vig, and evaluate whether a simple statistical model can keep up with a strong market benchmark.
@@ -17,7 +19,7 @@ The data source is Football-Data.co.uk, using EPL seasons from 2014-15 through 2
 - away team
 - full-time home goals
 - full-time away goals
-- closing home, draw, and away odds
+- closing home, draw, and away odds (market-average closing `AvgC*` from 2019-20; Pinnacle closing `PSC*` before that)
 
 Bookmaker odds are converted into implied probabilities with `1 / odds`, then normalized so the three outcomes sum to one. This removes the bookmaker margin and produces a no-vig market probability vector. Throughout the project, that no-vig closing market is the main benchmark.
 
@@ -53,11 +55,11 @@ The backtest is intentionally simple: for each match, compare model and market p
 
 The baseline produces coherent probabilities, but the closing market is still materially stronger on the held-out sample. The main test-set results are:
 
-- baseline log loss: `1.0365`
-- market log loss: `0.9325`
-- baseline Brier: `0.6185`
-- market Brier: `0.5503`
-- baseline backtest ROI at a 2% edge threshold: `-20.0%`
+- baseline log loss: `1.0340`
+- market log loss: `0.9321`
+- baseline Brier: `0.6171`
+- market Brier: `0.5499`
+- baseline backtest ROI at a 2% edge threshold: `-20.1%`
 
 Those headline numbers already say the model is not competitive with the market. The more useful question is why.
 
@@ -77,23 +79,25 @@ The next model keeps the same Poisson team-strength structure and changes only o
 
 `weight = exp(-log(2) * age_in_days / half_life)`
 
-This means recent matches count more, while older seasons still contribute but with a smaller influence. The half-life is chosen on a chronological validation split inside the training sample, which keeps the model-selection process aligned with the no-leakage design of the project.
+This means recent matches count more, while older seasons still contribute but with a smaller influence. The half-life is chosen on a chronological validation split inside the training sample, which keeps the model-selection process aligned with the no-leakage design of the project. The candidates are 180, 365, 540, 730, 1095, 1460, 1825, 2555 and 3650 days, plus no decay.
 
-The selected half-life in the current run is `1095` days. That is long enough to retain a substantial historical sample, but short enough to reduce the influence of very old results.
+The selected half-life in the current run is `540` days. Validation log loss has an interior minimum there (`results/model_selection.csv`). Scoring every candidate on the test set, as a diagnostic only, shows that even shorter half-lives would have done better there (`results/half_life_sensitivity.csv`). One likely reason is that the tuning data ends right after the 2020-21 season, which was played mostly without crowds and had almost no home advantage. A short half-life weights that season heavily.
 
 ## Did it help?
 
-Yes, but only modestly.
+Yes, clearly relative to the static fit, but not nearly enough to catch the market.
 
 Held-out comparison:
 
-- baseline log loss: `1.0365`
-- improved log loss: `1.0124`
-- market log loss: `0.9325`
-- baseline Brier: `0.6185`
-- improved Brier: `0.6037`
-- baseline ROI at 2% edge threshold: `-20.0%`
-- improved ROI at 2% edge threshold: `-17.4%`
+- baseline log loss: `1.0340`
+- improved log loss: `0.9969`
+- market log loss: `0.9321`
+- baseline Brier: `0.6171`
+- improved Brier: `0.5940`
+- baseline ROI at 2% edge threshold: `-20.1%`
+- improved ROI at 2% edge threshold: `-15.0%`
+
+A paired bootstrap over test matches (`results/log_loss_bootstrap.csv`) puts the improved-minus-baseline log-loss difference at -0.037 (95% interval -0.048 to -0.027). It puts the improved-minus-market difference at +0.065 (0.045 to 0.085).
 
 The direction of change is consistent across the main metrics. The improved model is better than the baseline on log loss, Brier score, accuracy, and the simple backtest. The gain is especially visible in the later part of the test window, which is exactly where the baseline was struggling most.
 
