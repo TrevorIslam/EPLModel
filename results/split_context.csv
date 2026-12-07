@@ -1,0 +1,3 @@
+split,fit_last_date,eval_first_date,eval_last_date,eval_matches,eval_matches_with_unseen_team,unseen_teams
+validation,2021-08-15,2021-08-21,2023-04-15,673,30,Nott'm Forest
+test,2023-04-15,2023-04-16,2025-05-25,837,76,Ipswich Luton
